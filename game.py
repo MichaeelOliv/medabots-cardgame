@@ -6,7 +6,7 @@ from game_engine import (
     Batalha,
     configurar_duelo,
     escolher_carta_cpu,
-    executar_ataque,
+    executar_acao,
     partes_atacaveis,
 )
 from ui_imagens import PainelBatalha
@@ -75,81 +75,123 @@ def _escolher_carta_jogador(atacante, partes_disponiveis):
     return escolha
 
 
+def _escolher_acao_jogador():
+    print("\nOpções de ação:")
+    print("  [1] Atacar")
+    print("  [2] Defender")
+    print("  [3] Concentrar")
+    while True:
+        try:
+            escolha = int(input("Escolha 1, 2 ou 3: "))
+        except ValueError:
+            print("Entrada inválida.")
+            continue
+        if escolha in (1, 2, 3):
+            return {1: "atacar", 2: "defender", 3: "concentrar"}[escolha]
+        print("Opção inválida.")
+
+
 def realizar_ataque(atacante, defensor):
     eh_cpu = atacante is medabot_j2
 
     if eh_cpu:
         print(f"\n🤖 Turno da CPU ({atacante.nome})...")
-        atualizar_painel(f"CPU ({atacante.nome}) está escolhendo a carta...")
+        atualizar_painel(f"CPU ({atacante.nome}) está escolhendo a ação...")
         time.sleep(0.8)
     else:
         print(f"\n👉 Seu turno com {atacante.nome}!")
-        atualizar_painel("Sua vez — escolha a carta no terminal")
-
-    partes_disponiveis = partes_atacaveis(atacante)
-    if not partes_disponiveis:
-        print(f"{atacante.nome} não tem cartas funcionais para atacar!")
-        return
+        atualizar_painel("Sua vez — ataque, defenda-se ou concentre")
 
     if eh_cpu:
-        escolha = escolher_carta_cpu(atacante, partes_disponiveis)
-        parte_atacante = atacante.partes[escolha]
-        print(
-            f"🤖 CPU usa [{escolha}] {NOMES_PARTES[escolha]} — "
-            f"{parte_atacante.nome} (ATK {parte_atacante.ataque})"
-        )
+        if atacante.defesa_ativa is False and atacante.partes[1].hp <= 20 and time.time() % 2 < 1:
+            acao = "defender"
+        elif atacante.energia < 3 and time.time() % 3 < 1:
+            acao = "concentrar"
+        else:
+            acao = "atacar"
     else:
-        escolha = _escolher_carta_jogador(atacante, partes_disponiveis)
-        parte_atacante = atacante.partes[escolha]
+        acao = _escolher_acao_jogador()
 
-    atualizar_painel(
-        f"Atacando com {NOMES_PARTES[escolha]} — carta {parte_atacante.nome}",
-        atacante,
-        defensor,
-        parte_atk=escolha,
-    )
+    if acao == "atacar":
+        partes_disponiveis = partes_atacaveis(atacante)
+        if not partes_disponiveis:
+            print(f"{atacante.nome} não tem cartas funcionais para atacar!")
+            return
 
-    print("🎲 Rolando o dado para definir o alvo...")
-    atualizar_painel(
-        f"🎲 {atacante.nome} rola o dado...",
-        atacante,
-        defensor,
-        parte_atk=escolha,
-    )
-    time.sleep(1)
+        if eh_cpu:
+            escolha = escolher_carta_cpu(atacante, partes_disponiveis)
+            parte_atacante = atacante.partes[escolha]
+            print(
+                f"🤖 CPU usa [{escolha}] {NOMES_PARTES[escolha]} — "
+                f"{parte_atacante.nome} (ATK {parte_atacante.ataque})"
+            )
+        else:
+            escolha = _escolher_carta_jogador(atacante, partes_disponiveis)
+            parte_atacante = atacante.partes[escolha]
 
-    resultado = executar_ataque(atacante, defensor, escolha)
-    parte_defensora = defensor.partes[resultado.alvo_num]
+        atualizar_painel(
+            f"Atacando com {NOMES_PARTES[escolha]} — carta {parte_atacante.nome}",
+            atacante,
+            defensor,
+            parte_atk=escolha,
+        )
 
+        print("🎲 Rolando o dado para definir o alvo...")
+        atualizar_painel(
+            f"🎲 {atacante.nome} rola o dado...",
+            atacante,
+            defensor,
+            parte_atk=escolha,
+        )
+        time.sleep(1)
+
+        resultado = executar_acao(atacante, defensor, acao, escolha=escolha)
+        parte_defensora = defensor.partes[resultado.alvo_num]
+
+        for msg in resultado.mensagens:
+            print(msg)
+
+        print(
+            f"🎯 Alvo: {NOMES_PARTES[resultado.alvo_num]} (carta {parte_defensora.nome})!"
+        )
+        atualizar_painel(
+            f"🎯 Alvo: {NOMES_PARTES[resultado.alvo_num]} — {resultado.dano} de dano",
+            atacante,
+            defensor,
+            parte_atk=escolha,
+            parte_alvo=resultado.alvo_num,
+        )
+        time.sleep(0.6)
+
+        alvo_label = "seu" if defensor is medabot_j1 else "do oponente"
+        print(
+            f"💥 Dano de {resultado.dano} na carta "
+            f"{NOMES_PARTES[resultado.alvo_num]} {alvo_label}!"
+        )
+        if parte_defensora.destruido:
+            print(f"💥 A carta [{parte_defensora.nome}] foi DESTRUÍDA!")
+
+        atualizar_painel(
+            f"{resultado.dano} de dano em {defensor.nome} ({NOMES_PARTES[resultado.alvo_num]})",
+            atacante,
+            defensor,
+            parte_alvo=resultado.alvo_num,
+        )
+        return
+
+    if acao == "defender":
+        resultado = executar_acao(atacante, defensor, acao)
+        print(f"🛡️ {atacante.nome} entrou em modo defesa.")
+        for msg in resultado.mensagens:
+            print(msg)
+        atualizar_painel(f"🛡️ {atacante.nome} se defendeu", atacante, defensor)
+        return
+
+    resultado = executar_acao(atacante, defensor, acao)
+    print(f"⚡ {atacante.nome} concentrou energia.")
     for msg in resultado.mensagens:
         print(msg)
-
-    print(
-        f"🎯 Alvo: {NOMES_PARTES[resultado.alvo_num]} (carta {parte_defensora.nome})!"
-    )
-    atualizar_painel(
-        f"🎯 Alvo: {NOMES_PARTES[resultado.alvo_num]} — {resultado.dano} de dano",
-        atacante,
-        defensor,
-        parte_atk=escolha,
-        parte_alvo=resultado.alvo_num,
-    )
-    time.sleep(0.6)
-
-    alvo_label = "seu" if defensor is medabot_j1 else "do oponente"
-    print(
-        f"💥 Dano de {resultado.dano} na carta "
-        f"{NOMES_PARTES[resultado.alvo_num]} {alvo_label}!"
-    )
-    if parte_defensora.destruido:
-        print(f"💥 A carta [{parte_defensora.nome}] foi DESTRUÍDA!")
-
-    atualizar_painel(
-        f"{resultado.dano} de dano em {defensor.nome} ({NOMES_PARTES[resultado.alvo_num]})",
-        atacante,
-        defensor,
-        parte_alvo=resultado.alvo_num,
-    )
+    atualizar_painel(f"⚡ {atacante.nome} concentrou energia", atacante, defensor)
 
 
 def iniciar_painel():

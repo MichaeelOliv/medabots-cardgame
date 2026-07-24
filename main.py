@@ -3,6 +3,8 @@ App Medabots — Android (Kivy) e desktop com toque.
 Execute: python main.py
 APK: bash build_apk.sh (WSL Ubuntu)
 """
+import random
+
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
@@ -347,7 +349,8 @@ def _envolver_centralizado(conteudo, largura_max=None):
 class TelaMenu(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        root = BoxLayout(orientation="vertical", padding=dp(24), spacing=dp(12))
+        self.robo_escolhido = 1
+        root = BoxLayout(orientation="vertical", padding=dp(24), spacing=dp(10))
 
         titulo = Label(
             text="Campeonato Medabots",
@@ -360,7 +363,7 @@ class TelaMenu(Screen):
         )
         titulo.bind(size=lambda *_: setattr(titulo, "text_size", titulo.size))
         subtitulo = Label(
-            text="Monte o duelo · 4 partes visíveis no corpo",
+            text="Monte o duelo · agora com defesa e foco",
             font_size=dp(13),
             color=(0.85, 0.85, 0.85, 1),
             size_hint_y=None,
@@ -368,34 +371,63 @@ class TelaMenu(Screen):
             halign="center",
         )
         subtitulo.bind(size=lambda *_: setattr(subtitulo, "text_size", subtitulo.size))
-        dica = Label(
-            text="Toque na cabeça ou nos braços para atacar.\n"
-            "Pernas só têm HP (não atacam).",
+
+        self.lbl_estado = Label(
+            text="Seleção: Metabee",
+            font_size=dp(12),
+            color=(0.95, 0.93, 0.7, 1),
+            size_hint_y=None,
+            height=dp(28),
+            halign="center",
+        )
+        self.lbl_estado.bind(size=lambda *_: setattr(self.lbl_estado, "text_size", self.lbl_estado.size))
+        self.lbl_dica = Label(
+            text="Defender reduz dano e concentrar gera energia para golpes mais fortes.",
             font_size=dp(11),
             color=(0.7, 0.75, 0.8, 1),
             size_hint_y=None,
-            height=dp(48),
+            height=dp(52),
             halign="center",
         )
-        dica.bind(size=lambda *_: setattr(dica, "text_size", dica.size))
+        self.lbl_dica.bind(size=lambda *_: setattr(self.lbl_dica, "text_size", self.lbl_dica.size))
 
-        btn_metabee = ButtonLike(
-            text="Metabee (Kabuto)\nAtaque à distância · Missile / Revolver",
-            cor=COR_DESTAQUE_J1,
-            cor_texto=(0.1, 0.1, 0.1, 1),
-            on_press=lambda: self._iniciar(1),
+        opcoes = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+        self._botoes_robo = {}
+        for robo_id, label, descricao, cor in [
+            (1, "Metabee", "Ataque à distância · Missile / Revolver", COR_DESTAQUE_J1),
+            (2, "Rokusho", "Combate corpo a corpo · Antenna / Sword", COR_DESTAQUE_J2),
+            (3, "Aleatório", "Escolha do sistema para variar o duelo", (0.16, 0.3, 0.42, 1)),
+        ]:
+            btn = ButtonLike(
+                text=f"{label}\n{descricao}",
+                cor=cor,
+                cor_texto=(0.1, 0.1, 0.1, 1) if robo_id == 1 else (1, 1, 1, 1),
+                on_press=lambda _, rid=robo_id: self._selecionar_robo(rid),
+            )
+            self._botoes_robo[robo_id] = btn
+            opcoes.add_widget(btn)
+
+        btn_comecar = ButtonLike(
+            text="Começar duelo",
+            cor=(0.91, 0.27, 0.38, 1),
+            cor_texto=(1, 1, 1, 1),
+            on_press=self._começar_duelo,
+            altura=dp(54),
         )
-        btn_rokusho = ButtonLike(
-            text="Rokusho (Kuwagata)\nCorpo a corpo · Antenna / Sword",
-            cor=COR_DESTAQUE_J2,
-            on_press=lambda: self._iniciar(2),
+        btn_tutorial = ButtonLike(
+            text="Regras rápidas",
+            cor=(0.16, 0.24, 0.28, 1),
+            on_press=self._mostrar_tutorial,
+            altura=dp(46),
         )
 
         root.add_widget(titulo)
         root.add_widget(subtitulo)
-        root.add_widget(dica)
-        root.add_widget(btn_metabee)
-        root.add_widget(btn_rokusho)
+        root.add_widget(self.lbl_estado)
+        root.add_widget(self.lbl_dica)
+        root.add_widget(opcoes)
+        root.add_widget(btn_comecar)
+        root.add_widget(btn_tutorial)
         if kivy_platform != "android":
             aviso = Label(
                 text="Antes do APK: python gerar_cartas.py",
@@ -409,8 +441,29 @@ class TelaMenu(Screen):
             root.add_widget(Label())
             root.add_widget(aviso)
         self.add_widget(_envolver_centralizado(root))
+        self._atualizar_estado()
 
-    def _iniciar(self, escolha):
+    def _selecionar_robo(self, escolha):
+        self.robo_escolhido = escolha
+        self._atualizar_estado()
+
+    def _mostrar_tutorial(self, *_):
+        self.lbl_dica.text = "Toque nas cartas para atacar. Defender reduz o dano do próximo golpe e concentrar cria energia para ataques mais fortes."
+        self.lbl_estado.text = "Novas ações: defesa e foco"
+
+    def _atualizar_estado(self):
+        nomes = {1: "Metabee", 2: "Rokusho", 3: "Aleatório"}
+        self.lbl_estado.text = f"Robo selecionado: {nomes[self.robo_escolhido]}"
+        self.lbl_dica.text = (
+            "Defender reduz dano e concentrar gera energia para golpes mais fortes."
+            if self.robo_escolhido != 3 else
+            "O modo aleatório troca o adversário para deixar cada partida diferente."
+        )
+
+    def _começar_duelo(self, *_):
+        escolha = self.robo_escolhido
+        if escolha == 3:
+            escolha = 1 if random.random() < 0.5 else 2
         app = App.get_running_app()
         app.iniciar_batalha(escolha)
         self.manager.current = "batalha"
@@ -484,6 +537,22 @@ class TelaBatalha(Screen):
         arena.add_widget(self.lbl_vs)
         arena.add_widget(self.col_cpu)
 
+        self.acoes = BoxLayout(orientation="horizontal", spacing=dp(6), size_hint_y=None, height=dp(44))
+        self.btn_defender = ButtonLike(
+            text="Defender",
+            cor=(0.13, 0.32, 0.2, 1),
+            altura=dp(40),
+            on_press=self._defender_jogador,
+        )
+        self.btn_concentrar = ButtonLike(
+            text="Concentrar",
+            cor=(0.22, 0.4, 0.5, 1),
+            altura=dp(40),
+            on_press=self._concentrar_jogador,
+        )
+        self.acoes.add_widget(self.btn_defender)
+        self.acoes.add_widget(self.btn_concentrar)
+
         self.btn_voltar = ButtonLike(
             text="Menu",
             cor=(0.2, 0.22, 0.32, 1),
@@ -493,13 +562,13 @@ class TelaBatalha(Screen):
 
         root.add_widget(self.lbl_acao)
         root.add_widget(arena)
+        root.add_widget(self.acoes)
         root.add_widget(self.btn_voltar)
-        # Batalha usa quase a tela toda, mas ainda centralizada se a janela for larga
-        self.add_widget(_envolver_centralizado(root, largura_max=dp(520)))
+        self.add_widget(_envolver_centralizado(root, largura_max=dp(560)))
 
     def iniciar(self, escolha):
         self.batalha.iniciar(escolha)
-        self._atualizar_tela()
+        self._atualizar_tela(msg="Novo duelo iniciado — ataca, defenda-se ou concentre energia.")
 
     def _voltar_menu(self, *_):
         if self._cpu_agendado:
@@ -513,37 +582,51 @@ class TelaBatalha(Screen):
         self.col_jogador.atualizar(b.jogador, destaque_j1, clicavel=clicavel)
         self.col_cpu.atualizar(b.cpu, destaque_j2, clicavel=False)
         self.lbl_acao.text = msg or b.texto_status()
+        self.btn_defender._callback = None if b.terminada or not b.vez_jogador else self._defender_jogador
+        self.btn_concentrar._callback = None if b.terminada or not b.vez_jogador else self._concentrar_jogador
+        self.btn_defender.opacity = 1 if not b.terminada and b.vez_jogador else 0.6
+        self.btn_concentrar.opacity = 1 if not b.terminada and b.vez_jogador else 0.6
 
     def _jogador_atacou(self, num):
+        self._processar_acao("atacar", num)
+
+    def _defender_jogador(self, *_):
+        self._processar_acao("defender")
+
+    def _concentrar_jogador(self, *_):
+        self._processar_acao("concentrar")
+
+    def _processar_acao(self, acao, escolha=None):
         b = self.batalha
         if b.terminada or not b.vez_jogador:
             return
-        if num not in b.partes_disponiveis():
-            parte = b.jogador.partes[num]
-            if parte.destruido:
-                self.lbl_acao.text = f"{NOMES_SLOT[num]} destruída — escolha outra."
-            else:
-                self.lbl_acao.text = f"{NOMES_SLOT[num]} não pode atacar (sem ATK)."
-            return
-        resultado = b.atacar_jogador(num)
+        if acao == "atacar":
+            if escolha not in b.partes_disponiveis():
+                parte = b.jogador.partes[escolha]
+                if parte.destruido:
+                    self.lbl_acao.text = f"{NOMES_SLOT[escolha]} destruída — escolha outra."
+                else:
+                    self.lbl_acao.text = f"{NOMES_SLOT[escolha]} não pode atacar (sem ATK)."
+                return
+        resultado = b.agir_jogador(acao, escolha)
         self._mostrar_resultado(resultado, atacante_jogador=True)
         if not b.terminada:
-            self._cpu_agendado = Clock.schedule_once(lambda *_: self._turno_cpu(), 1.2)
+            self._cpu_agendado = Clock.schedule_once(lambda *_: self._turno_cpu(), 1.0)
 
     def _turno_cpu(self):
         self._cpu_agendado = None
         b = self.batalha
         if b.terminada:
             return
-        self.lbl_acao.text = f"CPU ({b.cpu.nome}) ataca..."
+        self.lbl_acao.text = f"CPU ({b.cpu.nome}) analisando a jogada..."
         self.col_cpu.atualizar(b.cpu)
-        Clock.schedule_once(lambda *_: self._executar_cpu(), 0.6)
+        Clock.schedule_once(lambda *_: self._executar_cpu(), 0.7)
 
     def _executar_cpu(self):
         b = self.batalha
         if b.terminada:
             return
-        resultado = b.atacar_cpu()
+        resultado = b.agir_cpu()
         self._mostrar_resultado(resultado, atacante_jogador=False)
 
     def _mostrar_resultado(self, resultado: ResultadoAtaque, atacante_jogador: bool):
@@ -555,24 +638,30 @@ class TelaBatalha(Screen):
             destaque_j1, destaque_j2 = resultado.alvo_num, resultado.carta_num
             atacante = b.cpu
 
-        parte_atk = atacante.partes[resultado.carta_num]
-        alvo_slot = NOMES_PARTES[resultado.alvo_num]
         defensor = b.cpu if atacante_jogador else b.jogador
-        parte_alvo = defensor.partes[resultado.alvo_num]
 
-        msg = (
-            f"{atacante.nome} · {parte_atk.nome}\n"
-            f"→ {alvo_slot} ({parte_alvo.nome}): {resultado.dano} de dano"
-        )
-        if resultado.especial_ativado:
-            msg = f"ESPECIAL {resultado.nome_especial}!\n{msg}"
+        if resultado.acao == "atacar":
+            parte_atk = atacante.partes[resultado.carta_num]
+            alvo_slot = NOMES_PARTES[resultado.alvo_num]
+            parte_alvo = defensor.partes[resultado.alvo_num]
+            msg = (
+                f"{atacante.nome} · {parte_atk.nome}\n"
+                f"→ {alvo_slot} ({parte_alvo.nome}): {resultado.dano} de dano"
+            )
+            if resultado.especial_ativado:
+                msg = f"ESPECIAL {resultado.nome_especial}!\n{msg}"
+        else:
+            msg = "\n".join(resultado.mensagens)
+            if resultado.acao == "concentrar":
+                msg += f"\nEnergia atual: {resultado.energia}/3"
+            destaque_j1 = destaque_j2 = None
 
         self._atualizar_tela(msg=msg, destaque_j1=destaque_j1, destaque_j2=destaque_j2)
 
         if b.terminada:
             Clock.schedule_once(
                 lambda *_: self._atualizar_tela(msg=b.texto_status()),
-                1.5,
+                1.4,
             )
 
 

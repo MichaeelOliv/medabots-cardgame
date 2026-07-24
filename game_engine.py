@@ -59,6 +59,8 @@ class Medabot:
         self.medalha = medalha
         self.robo_id = robo_id or nome.lower()
         self.partes = {1: cabeca, 2: braco_dir, 3: braco_esq, 4: pernas}
+        self.defesa_ativa = False
+        self.energia = 0
 
     @property
     def imagem(self):
@@ -66,6 +68,25 @@ class Medabot:
 
     def esta_ativo(self):
         return not self.partes[1].destruido
+
+    def ativar_defesa(self):
+        self.defesa_ativa = True
+        return self.defesa_ativa
+
+    def receber_dano(self, quantidade):
+        if self.defesa_ativa:
+            quantidade = max(1, quantidade // 2)
+            self.defesa_ativa = False
+        for parte in self.partes.values():
+            if parte.destruido:
+                continue
+            parte.receber_dano(quantidade)
+            break
+        return quantidade
+
+    def concentrar(self):
+        self.energia = min(self.energia + 1, 3)
+        return self.energia
 
 
 def _criar_parte(nome, hp, robo_id, slot, ataque=0, ataque_especial=None, limite_especial=0):
@@ -131,12 +152,14 @@ def escolher_carta_cpu(atacante: Medabot, partes_disponiveis: List[int]) -> int:
 
 @dataclass
 class ResultadoAtaque:
-    carta_num: int
-    alvo_num: int
-    dano: int
-    especial_ativado: bool
-    nome_especial: Optional[str]
+    carta_num: int = 0
+    alvo_num: int = 0
+    dano: int = 0
+    especial_ativado: bool = False
+    nome_especial: Optional[str] = None
     mensagens: List[str] = field(default_factory=list)
+    acao: str = "atacar"
+    energia: int = 0
 
 
 def resolver_especial_cabeca(atacante, parte_atacante, dano, escolha):
@@ -186,8 +209,19 @@ def executar_ataque(atacante: Medabot, defensor: Medabot, escolha: int) -> Resul
         atacante, parte_atacante, dano, escolha
     )
 
+    bonus_energia = 0
+    if atacante.energia > 0:
+        bonus_energia = min(atacante.energia, 2)
+        dano += bonus_energia
+        atacante.energia = 0
+        msgs.append(f"Concentração liberada: +{bonus_energia} de dano")
+
     alvo_num = rolar_alvo(defensor)
     parte_defensora = defensor.partes[alvo_num]
+    if defensor.defesa_ativa:
+        dano = max(1, dano // 2)
+        defensor.defesa_ativa = False
+        msgs.append(f"{defensor.nome} defendeu e recebeu menos dano.")
     parte_defensora.receber_dano(dano)
 
     msgs.append(f"Alvo: {NOMES_PARTES[alvo_num]} ({parte_defensora.nome}) — {dano} de dano")
@@ -198,7 +232,28 @@ def executar_ataque(atacante: Medabot, defensor: Medabot, escolha: int) -> Resul
         especial_ativado=especial,
         nome_especial=nome_esp,
         mensagens=msgs + [msg_visual],
+        acao="atacar",
+        energia=bonus_energia,
     )
+
+
+def executar_acao(atacante: Medabot, defensor: Medabot, acao: str, escolha: Optional[int] = None) -> ResultadoAtaque:
+    if acao == "atacar":
+        return executar_ataque(atacante, defensor, escolha)
+    if acao == "defender":
+        atacante.ativar_defesa()
+        return ResultadoAtaque(
+            mensagens=[f"{atacante.nome} entrou em modo defesa!"],
+            acao="defender",
+        )
+    if acao == "concentrar":
+        energia = atacante.concentrar()
+        return ResultadoAtaque(
+            mensagens=[f"{atacante.nome} concentrou energia ({energia}/3)."],
+            acao="concentrar",
+            energia=energia,
+        )
+    raise ValueError(f"Ação desconhecida: {acao}")
 
 
 def mensagem_vitoria(jogador: Medabot, cpu: Medabot) -> str:
@@ -232,16 +287,20 @@ class Batalha:
     def partes_disponiveis(self) -> List[int]:
         return partes_atacaveis(self.atacante_atual())
 
-    def atacar_jogador(self, escolha: int) -> ResultadoAtaque:
-        return self._resolver_turno(self.jogador, self.cpu, escolha)
+    def agir_jogador(self, acao: str, escolha: Optional[int] = None) -> ResultadoAtaque:
+        return self._resolver_turno(self.jogador, self.cpu, acao, escolha)
 
-    def atacar_cpu(self) -> ResultadoAtaque:
+    def agir_cpu(self) -> ResultadoAtaque:
+        if self.cpu.defesa_ativa is False and self.cpu.partes[1].hp <= 20 and random.random() < 0.35:
+            return self._resolver_turno(self.cpu, self.jogador, "defender")
+        if self.cpu.energia < 3 and random.random() < 0.3:
+            return self._resolver_turno(self.cpu, self.jogador, "concentrar")
         disponiveis = partes_atacaveis(self.cpu)
         escolha = escolher_carta_cpu(self.cpu, disponiveis)
-        return self._resolver_turno(self.cpu, self.jogador, escolha)
+        return self._resolver_turno(self.cpu, self.jogador, "atacar", escolha)
 
-    def _resolver_turno(self, atacante, defensor, escolha) -> ResultadoAtaque:
-        resultado = executar_ataque(atacante, defensor, escolha)
+    def _resolver_turno(self, atacante, defensor, acao: str, escolha: Optional[int] = None) -> ResultadoAtaque:
+        resultado = executar_acao(atacante, defensor, acao, escolha=escolha)
         if not defensor.esta_ativo():
             self.terminada = True
             return resultado
@@ -257,6 +316,6 @@ class Batalha:
             return mensagem_vitoria(self.jogador, self.cpu)
         if self.vez_jogador:
             return (
-                f"Rodada {self.turno} — toque Cabeça ou Braços para atacar"
+                f"Rodada {self.turno} — ataque, defenda-se ou concentre energia"
             )
         return f"Rodada {self.turno} — vez da CPU..."
